@@ -53,26 +53,7 @@ This widget sits **always-on-top** on your desktop, polls your balance every 5 m
 
 <!-- Replace with actual screenshots before publishing! -->
 
-```
-┌──────────────────────────┐
-│ DEEPSEEK MONITOR      ⚙ ✕│
-│                          │
-│         ¥ 52.38          │  ← current balance
-│                          │
-│   今日已花    ¥ 3.42     │  ← today's spend
-│   ▓▓▓▓▓▓▓▓▓▓░░░░░  68%  │  ← budget progress bar
-│   日预算        ¥ 5.00   │
-│                          │
-│  ╱╲    ╱╲               │
-│ ╱  ╲  ╱  ╲  ╱╲   ╱╲    │  ← 7-day trend
-│╱    ╲╱    ╲╱  ╲_╱  ╲    │
-│  一  二  三 四 五 六 日 │
-│                          │
-│     更新于 10:32:05      │
-└──────────────────────────┘
-```
-
-*Tip: record a 10-second GIF showing: balance updating, budget turning red, window collapsing — this is the most effective conversion driver for GitHub stars.*
+<img width="240" height="319" alt="ScreenShot_2026-05-25_174058_179" src="https://github.com/user-attachments/assets/59bba520-effb-45c2-8593-86a38bb4504c" />
 
 ---
 
