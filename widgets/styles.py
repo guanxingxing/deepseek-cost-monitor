@@ -78,11 +78,11 @@ CONFIG_DIALOG_QSS = """
 QDialog {
     background-color: #222236;
 }
-QLabel {
+QDialog QLabel {
     color: #cccccc;
     font-size: 13px;
 }
-QLineEdit {
+QDialog QLineEdit {
     background-color: #181828;
     color: #ffffff;
     border: 1px solid #3a3a5a;
@@ -90,10 +90,21 @@ QLineEdit {
     padding: 8px 12px;
     font-size: 13px;
 }
-QLineEdit:focus {
+QDialog QLineEdit:focus {
     border-color: #5588ff;
 }
-QPushButton {
+QDialog QTextEdit {
+    background-color: #181828;
+    color: #ffffff;
+    border: 1px solid #3a3a5a;
+    border-radius: 6px;
+    padding: 6px;
+    font-size: 13px;
+}
+QDialog QTextEdit:focus {
+    border-color: #5588ff;
+}
+QDialog QPushButton {
     background-color: #3a5cc8;
     color: white;
     border: none;
@@ -102,10 +113,42 @@ QPushButton {
     font-size: 13px;
     font-weight: 600;
 }
-QPushButton:hover {
+QDialog QPushButton:hover {
     background-color: #4a6cd8;
 }
-QPushButton:pressed {
+QDialog QPushButton:pressed {
     background-color: #2a4cb8;
+}
+QDialog QCheckBox {
+    color: #cccccc;
+    font-size: 13px;
+    spacing: 8px;
+}
+QDialog QCheckBox::indicator {
+    width: 16px;
+    height: 16px;
+    border-radius: 3px;
+    border: 1px solid #3a3a5a;
+    background-color: #181828;
+}
+QDialog QCheckBox::indicator:checked {
+    background-color: #3a5cc8;
+    border-color: #3a5cc8;
+}
+QDialog QSlider::groove:horizontal {
+    height: 4px;
+    background: #181828;
+    border-radius: 2px;
+}
+QDialog QSlider::handle:horizontal {
+    width: 14px;
+    height: 14px;
+    margin: -5px 0;
+    border-radius: 7px;
+    background-color: #3a5cc8;
+}
+QDialog QSlider::sub-page:horizontal {
+    background: #3a5cc8;
+    border-radius: 2px;
 }
 """

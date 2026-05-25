@@ -1,7 +1,7 @@
 import json
 from datetime import datetime, date, timedelta
 
-from PyQt6.QtCore import Qt, QTimer, QRectF, QPoint, QPropertyAnimation, QEasingCurve, pyqtProperty
+from PyQt6.QtCore import Qt, QTimer, QRectF, QPoint, QSize
 from PyQt6.QtGui import (
     QPainter,
     QColor,
@@ -34,8 +34,11 @@ from .styles import WINDOW_QSS, CONFIG_DIALOG_QSS
 from core.cost_calc import calc_today_spend, calc_daily_spends
 
 W = 240
-COMPACT_H = 72
-EXPANDED_H = 320
+H_MIN = 72
+H_DEFAULT = 320
+H_BARRIER_1 = 110  # below this: only title+balance
+H_BARRIER_2 = 190  # below this: +today+progress, no chart
+RESIZE_MARGIN = 10
 
 
 class MiniChart(QWidget):
@@ -93,16 +96,6 @@ class MiniChart(QWidget):
 
 
 class FloatingWindow(QWidget):
-
-    @pyqtProperty(int)
-    def windowHeight(self):
-        return self.height()
-
-    @windowHeight.setter
-    def windowHeight(self, h):
-        self.setFixedHeight(int(h))
-        self._apply_round_mask()
-
     def __init__(self, storage, fetch_fn, api_keys, daily_budget=10.0):
         super().__init__()
         self.storage = storage
@@ -111,10 +104,11 @@ class FloatingWindow(QWidget):
         self.daily_budget = daily_budget
         self.current_balance = 0.0
         self.today_spend = 0.0
-
-        self._expanded = True
-        self._collapsible = self.storage.get_setting("collapsible", "1") == "1"
-        self._anim = None
+        self._resizing = False
+        self._resize_start_y = 0
+        self._resize_start_h = 0
+        self._dragging = False
+        self._drag_pos = None
 
         self.setWindowTitle("DeepSeek Cost Monitor")
         self.setWindowFlags(
@@ -123,14 +117,16 @@ class FloatingWindow(QWidget):
             | Qt.WindowType.Tool
         )
         self.setFixedWidth(W)
+        self.setMinimumHeight(H_MIN)
+        self.setMaximumHeight(600)
+        self.resize(W, H_DEFAULT)
         self.setObjectName("floatingWindow")
         self.setStyleSheet(WINDOW_QSS)
         self._load_opacity()
 
-        self.drag_pos = None
         self._build_ui()
         self._setup_tray()
-        self._apply_round_mask()
+        self._update_layout()
 
         self.timer = QTimer(self)
         self.timer.timeout.connect(self.refresh)
@@ -144,14 +140,14 @@ class FloatingWindow(QWidget):
         except (ValueError, TypeError):
             self.setWindowOpacity(0.7)
 
-    def _apply_round_mask(self):
+    def _apply_round_mask(self, w=None, h=None):
         path = QPainterPath()
-        path.addRoundedRect(QRectF(self.rect()), 10, 10)
+        path.addRoundedRect(QRectF(0, 0, w or self.width(), h or self.height()), 10, 10)
         self.setMask(QRegion(path.toFillPolygon().toPolygon()))
 
     def _build_ui(self):
         self._layout = QVBoxLayout(self)
-        self._layout.setContentsMargins(14, 6, 14, 10)
+        self._layout.setContentsMargins(14, 6, 14, 0)
         self._layout.setSpacing(4)
 
         title_row = QHBoxLayout()
@@ -181,45 +177,48 @@ class FloatingWindow(QWidget):
         row.addStretch()
         self._layout.addLayout(row)
 
-        self._today_row_widget = QWidget()
-        tr = QHBoxLayout(self._today_row_widget)
-        tr.setContentsMargins(0, 0, 0, 0)
-        tr.addStretch()
+        self._section_mid = QWidget()
+        sm = QVBoxLayout(self._section_mid)
+        sm.setContentsMargins(0, 0, 0, 0)
+        sm.setSpacing(4)
+
+        row = QHBoxLayout()
+        row.addStretch()
         self.today_label = QLabel("今日已花")
         self.today_label.setObjectName("todayLabel")
-        tr.addWidget(self.today_label)
-        tr.addSpacing(6)
+        row.addWidget(self.today_label)
+        row.addSpacing(6)
         self.today_amount = QLabel("¥ --.--")
         self.today_amount.setObjectName("todayAmount")
         self.today_amount.setStyleSheet("color: #ffaa66; font-size: 16px; font-weight: 600;")
-        tr.addWidget(self.today_amount)
-        tr.addStretch()
-        self._layout.addWidget(self._today_row_widget)
+        row.addWidget(self.today_amount)
+        row.addStretch()
+        sm.addLayout(row)
 
-        self._layout.addSpacing(4)
-
-        self._progress_widget = QWidget()
-        pw = QVBoxLayout(self._progress_widget)
-        pw.setContentsMargins(0, 0, 0, 0)
-        pw.setSpacing(2)
         self.progress = QProgressBar()
         self.progress.setObjectName("budgetBar")
         self.progress.setFixedHeight(6)
         self.progress.setTextVisible(False)
-        pw.addWidget(self.progress)
+        sm.addWidget(self.progress)
+
         row = QHBoxLayout()
         row.addWidget(QLabel("日预算"))
         row.addStretch()
         self.budget_val = QLabel(f"¥{self.daily_budget:.2f}")
         self.budget_val.setObjectName("budgetLabel")
         row.addWidget(self.budget_val)
-        pw.addLayout(row)
-        self._layout.addWidget(self._progress_widget)
+        sm.addLayout(row)
 
-        self._layout.addSpacing(2)
+        self._layout.addWidget(self._section_mid)
 
+        self._section_chart = QWidget()
+        sc = QVBoxLayout(self._section_chart)
+        sc.setContentsMargins(0, 0, 0, 0)
+        sc.setSpacing(0)
         self.chart = MiniChart()
-        self._layout.addWidget(self.chart)
+        sc.addWidget(self.chart)
+        sc.addStretch()
+        self._layout.addWidget(self._section_chart)
 
         self._layout.addStretch()
 
@@ -228,42 +227,23 @@ class FloatingWindow(QWidget):
         self.update_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self._layout.addWidget(self.update_label)
 
-    def _set_expanded(self, expanded):
-        self._expanded = expanded
-        self._today_row_widget.setVisible(expanded)
-        self._progress_widget.setVisible(expanded)
-        self.chart.setVisible(expanded)
-        self.update_label.setVisible(expanded)
+        self._resize_grip = QWidget(self)
+        self._resize_grip.setFixedHeight(RESIZE_MARGIN)
+        self._resize_grip.setCursor(Qt.CursorType.SizeVerCursor)
 
-    def _animate_to_height(self, target_h):
-        if self._anim:
-            self._anim.stop()
-        self._anim = QPropertyAnimation(self, b"windowHeight")
-        self._anim.setDuration(200)
-        self._anim.setStartValue(self.height())
-        self._anim.setEndValue(target_h)
-        self._anim.setEasingCurve(QEasingCurve.Type.OutCubic)
-        self._anim.finished.connect(lambda: self._set_expanded(target_h == EXPANDED_H))
-        self._anim.start()
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        self._apply_round_mask(self.width(), self.height())
+        self._update_layout()
+        self._resize_grip.setGeometry(0, self.height() - RESIZE_MARGIN, self.width(), RESIZE_MARGIN)
 
-    def enterEvent(self, event):
-        if self._collapsible and not self._expanded:
-            self._set_expanded(True)
-            self._animate_to_height(EXPANDED_H)
-        super().enterEvent(event)
-
-    def leaveEvent(self, event):
-        if self._collapsible and self._expanded:
-            QTimer.singleShot(2000, self._check_collapse)
-        super().leaveEvent(event)
-
-    def _check_collapse(self):
-        if not self._collapsible or not self._expanded:
-            return
-        gp = self.mapFromGlobal(QCursor.pos())
-        if not self.rect().contains(gp):
-            self._set_expanded(False)
-            self._animate_to_height(COMPACT_H)
+    def _update_layout(self):
+        h = self.height()
+        show_mid = h >= H_BARRIER_1
+        show_chart = h >= H_BARRIER_2
+        self._section_mid.setVisible(show_mid)
+        self._section_chart.setVisible(show_chart)
+        self.update_label.setVisible(show_chart)
 
     def _setup_tray(self):
         self.tray = QSystemTrayIcon(self)
@@ -271,25 +251,22 @@ class FloatingWindow(QWidget):
         pm.fill(QColor("#ffaa66"))
         self.tray.setIcon(QIcon(pm))
         m = QMenu()
-        m.addAction("显示").triggered.connect(self._show_and_expand)
+        m.addAction("显示").triggered.connect(self._show_and_raise)
         m.addAction("退出").triggered.connect(QApplication.quit)
         self.tray.setContextMenu(m)
         self.tray.activated.connect(
-            lambda r: self._show_and_expand() if r == QSystemTrayIcon.ActivationReason.DoubleClick else None
+            lambda r: self._show_and_raise() if r == QSystemTrayIcon.ActivationReason.DoubleClick else None
         )
         self.tray.show()
 
-    def _show_and_expand(self):
+    def _show_and_raise(self):
         self.show()
         self.raise_()
-        if self._collapsible:
-            self._set_expanded(True)
-            self._animate_to_height(EXPANDED_H)
 
     def _on_config(self):
         d = QDialog(self)
         d.setWindowTitle("设置")
-        d.setFixedSize(440, 400)
+        d.setFixedSize(440, 380)
         d.setStyleSheet(CONFIG_DIALOG_QSS)
         lay = QVBoxLayout(d)
         lay.setSpacing(12)
@@ -320,10 +297,6 @@ class FloatingWindow(QWidget):
         op_row.addWidget(op_label)
         lay.addLayout(op_row)
 
-        collapse_cb = QCheckBox("鼠标离开时自动收缩")
-        collapse_cb.setChecked(self._collapsible)
-        lay.addWidget(collapse_cb)
-
         opacity_slider.valueChanged.connect(lambda v: op_label.setText(f"{v}%"))
 
         lay.addStretch()
@@ -349,8 +322,6 @@ class FloatingWindow(QWidget):
             op = opacity_slider.value() / 100.0
             self.setWindowOpacity(op)
             self.storage.set_setting("opacity", str(op))
-            self._collapsible = collapse_cb.isChecked()
-            self.storage.set_setting("collapsible", "1" if self._collapsible else "0")
             d.accept()
             self.refresh()
 
@@ -388,14 +359,31 @@ class FloatingWindow(QWidget):
         self.update_label.setText(f"更新于 {datetime.now().strftime('%H:%M:%S')}")
 
     def mousePressEvent(self, event):
-        if event.button() == Qt.MouseButton.LeftButton:
-            self.drag_pos = event.globalPosition().toPoint() - self.frameGeometry().topLeft()
+        if event.button() != Qt.MouseButton.LeftButton:
+            return
+        y = event.position().y()
+        if y >= self.height() - RESIZE_MARGIN:
+            self._resizing = True
+            self._resize_start_y = int(event.globalPosition().y())
+            self._resize_start_h = self.height()
             event.accept()
+            return
+        self._dragging = True
+        self._drag_pos = event.globalPosition().toPoint() - self.frameGeometry().topLeft()
+        event.accept()
 
     def mouseMoveEvent(self, event):
-        if event.buttons() == Qt.MouseButton.LeftButton and self.drag_pos is not None:
-            self.move(event.globalPosition().toPoint() - self.drag_pos)
+        if self._resizing:
+            dy = int(event.globalPosition().y()) - self._resize_start_y
+            new_h = max(H_MIN, min(600, self._resize_start_h + dy))
+            self.resize(W, new_h)
+            event.accept()
+            return
+        if self._dragging and self._drag_pos is not None:
+            self.move(event.globalPosition().toPoint() - self._drag_pos)
             event.accept()
 
     def mouseReleaseEvent(self, event):
-        self.drag_pos = None
+        self._resizing = False
+        self._dragging = False
+        self._drag_pos = None

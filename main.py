@@ -7,7 +7,7 @@ from PyQt6.QtWidgets import QApplication
 
 from core.balance_api import fetch_first_balance
 from core.storage import Storage
-from widgets.floating_window import FloatingWindow, W, EXPANDED_H
+from widgets.floating_window import FloatingWindow, W, H_DEFAULT
 
 
 def get_data_dir():
@@ -103,7 +103,7 @@ def main():
     window = FloatingWindow(storage, fetch_first_balance, api_keys, daily_budget)
 
     desktop = QApplication.primaryScreen().availableGeometry()
-    window.move(desktop.width() - W - 20, desktop.height() // 2 - EXPANDED_H // 2)
+    window.move(desktop.width() - W - 20, desktop.height() // 2 - H_DEFAULT // 2)
 
     window.show()
     sys.exit(app.exec())
