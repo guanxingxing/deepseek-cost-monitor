@@ -1,13 +1,21 @@
 import json
+import logging
 import os
 import sys
 
-from PyQt6.QtCore import Qt
 from PyQt6.QtWidgets import QApplication
 
 from core.balance_api import fetch_first_balance
 from core.storage import Storage
+from widgets.dialogs import ConfigDialog
 from widgets.floating_window import FloatingWindow, W, H_DEFAULT
+
+logging.basicConfig(
+    level=logging.INFO,
+    format="%(asctime)s [%(levelname)s] %(name)s: %(message)s",
+)
+
+logger = logging.getLogger(__name__)
 
 
 def get_data_dir():
@@ -44,61 +52,18 @@ def main():
         daily_budget = 10.0
 
     if not api_keys:
-        from PyQt6.QtWidgets import QDialog, QVBoxLayout, QLabel, QLineEdit, QPushButton, QHBoxLayout, QTextEdit
-        from widgets.styles import CONFIG_DIALOG_QSS
-
-        dialog = QDialog()
-        dialog.setWindowTitle("DeepSeek Cost Monitor - 首次配置")
-        dialog.setFixedSize(460, 320)
-        dialog.setStyleSheet(CONFIG_DIALOG_QSS)
-        layout = QVBoxLayout(dialog)
-        layout.setSpacing(10)
-
-        layout.addWidget(QLabel("DeepSeek API Key (一行一个，可填多个)"))
-        layout.addWidget(QLabel("获取: platform.deepseek.com → API Keys → 创建"))
-        key_input = QTextEdit()
-        key_input.setPlaceholderText("sk-xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx")
-        key_input.setFixedHeight(80)
-        layout.addWidget(key_input)
-
-        budget_row = QHBoxLayout()
-        budget_row.addWidget(QLabel("日预算 (¥)"))
-        budget_input = QLineEdit("10.0")
-        budget_row.addWidget(budget_input)
-        layout.addLayout(budget_row)
-
-        layout.addStretch()
-        btn_row = QHBoxLayout()
-        btn_row.addStretch()
-        save_btn = QPushButton("保存并启动")
-        btn_row.addWidget(save_btn)
-        layout.addLayout(btn_row)
-
-        result = [False]
-        budget_ref = [daily_budget]
-
-        def save():
-            raw = key_input.toPlainText().strip()
-            keys = [k.strip() for k in raw.split("\n") if k.strip()]
-            if not keys:
-                return
-            storage.set_setting("api_keys", json.dumps(keys))
-            try:
-                b = float(budget_input.text().strip())
-                storage.set_setting("daily_budget", str(b))
-                budget_ref[0] = b
-            except ValueError:
-                pass
-            result[0] = True
-            dialog.accept()
-
-        save_btn.clicked.connect(save)
-        dialog.exec()
-
-        if not result[0]:
+        dlg = ConfigDialog(
+            storage=storage,
+            api_keys=api_keys,
+            daily_budget=daily_budget,
+            opacity=0.7,
+            first_run=True,
+        )
+        dlg.exec()
+        if not dlg.saved:
             return
-        api_keys = get_keys(storage)
-        daily_budget = budget_ref[0]
+        api_keys = dlg.result_api_keys
+        daily_budget = dlg.result_daily_budget
 
     window = FloatingWindow(storage, fetch_first_balance, api_keys, daily_budget)
 

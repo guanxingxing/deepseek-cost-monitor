@@ -1,7 +1,7 @@
-import json
+import logging
 from datetime import datetime, date, timedelta
 
-from PyQt6.QtCore import Qt, QTimer, QRectF, QPoint, QSize
+from PyQt6.QtCore import Qt, QTimer, QRectF, QPoint
 from PyQt6.QtGui import (
     QPainter,
     QColor,
@@ -20,18 +20,16 @@ from PyQt6.QtWidgets import (
     QLabel,
     QPushButton,
     QProgressBar,
-    QSlider,
-    QCheckBox,
     QApplication,
     QSystemTrayIcon,
     QMenu,
-    QDialog,
-    QLineEdit,
-    QTextEdit,
 )
 
-from .styles import WINDOW_QSS, CONFIG_DIALOG_QSS
+from .styles import WINDOW_QSS
+from .dialogs import ConfigDialog
 from core.cost_calc import calc_today_spend, calc_daily_spends
+
+logger = logging.getLogger(__name__)
 
 W = 240
 H_MIN = 72
@@ -104,6 +102,8 @@ class FloatingWindow(QWidget):
         self.daily_budget = daily_budget
         self.current_balance = 0.0
         self.today_spend = 0.0
+        self._warned = False
+        self._last_notified_date = None
         self._resizing = False
         self._resize_start_y = 0
         self._resize_start_h = 0
@@ -229,7 +229,7 @@ class FloatingWindow(QWidget):
 
         self._resize_grip = QWidget(self)
         self._resize_grip.setFixedHeight(RESIZE_MARGIN)
-        self._resize_grip.setCursor(Qt.CursorType.SizeVerCursor)
+        self._resize_grip.setCursor(Qt.CursorShape.SizeVerCursor)
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
@@ -264,72 +264,25 @@ class FloatingWindow(QWidget):
         self.raise_()
 
     def _on_config(self):
-        d = QDialog(self)
-        d.setWindowTitle("设置")
-        d.setFixedSize(440, 380)
-        d.setStyleSheet(CONFIG_DIALOG_QSS)
-        lay = QVBoxLayout(d)
-        lay.setSpacing(12)
-
-        lay.addWidget(QLabel("DeepSeek API Key (一行一个)"))
-        ki = QTextEdit()
-        ki.setPlainText("\n".join(self.api_keys))
-        ki.setFixedHeight(70)
-        lay.addWidget(ki)
-
-        br = QHBoxLayout()
-        br.addWidget(QLabel("日预算 (¥)"))
-        bi = QLineEdit(str(self.daily_budget))
-        bi.setFixedWidth(100)
-        br.addWidget(bi)
-        br.addStretch()
-        lay.addLayout(br)
-
-        lay.addWidget(QLabel("窗口透明度"))
-        opacity_slider = QSlider(Qt.Orientation.Horizontal)
-        opacity_slider.setRange(20, 100)
-        opacity_slider.setValue(int(self.windowOpacity() * 100))
-        opacity_slider.setTickPosition(QSlider.TickPosition.TicksBelow)
-        opacity_slider.setTickInterval(10)
-        op_label = QLabel(f"{opacity_slider.value()}%")
-        op_row = QHBoxLayout()
-        op_row.addWidget(opacity_slider)
-        op_row.addWidget(op_label)
-        lay.addLayout(op_row)
-
-        opacity_slider.valueChanged.connect(lambda v: op_label.setText(f"{v}%"))
-
-        lay.addStretch()
-        hb = QHBoxLayout()
-        hb.addStretch()
-        sb = QPushButton("保存")
-        hb.addWidget(sb)
-        lay.addLayout(hb)
-
-        def save():
-            raw = ki.toPlainText().strip()
-            keys = [k.strip() for k in raw.split("\n") if k.strip()]
-            if keys:
-                self.api_keys = keys
-                self.storage.set_setting("api_keys", json.dumps(keys))
-            try:
-                b = float(bi.text().strip())
-                self.daily_budget = b
-                self.storage.set_setting("daily_budget", str(b))
-                self.budget_val.setText(f"¥{b:.2f}")
-            except:
-                pass
-            op = opacity_slider.value() / 100.0
-            self.setWindowOpacity(op)
-            self.storage.set_setting("opacity", str(op))
-            d.accept()
+        notify_enabled = self.storage.get_setting("notify_enabled", "1") == "1"
+        dlg = ConfigDialog(
+            storage=self.storage,
+            api_keys=self.api_keys,
+            daily_budget=self.daily_budget,
+            opacity=self.windowOpacity(),
+            notify_enabled=notify_enabled,
+            parent=self,
+        )
+        if dlg.exec() == ConfigDialog.DialogCode.Accepted and dlg.saved:
+            self.api_keys = dlg.result_api_keys
+            self.daily_budget = dlg.result_daily_budget
+            self.setWindowOpacity(dlg.result_opacity)
+            self.budget_val.setText(f"¥{self.daily_budget:.2f}")
             self.refresh()
-
-        sb.clicked.connect(save)
-        d.exec()
 
     def refresh(self):
         if not self.api_keys:
+            logger.warning("refresh called but no API keys configured")
             self.update_label.setText("未配置 API Key")
             return
         try:
@@ -339,6 +292,7 @@ class FloatingWindow(QWidget):
             self.today_spend = calc_today_spend(self.storage)
             self._update_ui()
         except Exception as e:
+            logger.error("refresh failed: %s", e)
             self.update_label.setText(f"失败: {str(e)[:35]}")
 
     def _update_ui(self):
@@ -357,6 +311,26 @@ class FloatingWindow(QWidget):
         )
         self.chart.set_data(calc_daily_spends(self.storage, 7))
         self.update_label.setText(f"更新于 {datetime.now().strftime('%H:%M:%S')}")
+
+        today_str = date.today().isoformat()
+        if warn:
+            if not self._warned or self._last_notified_date != today_str:
+                self._warned = True
+                self._last_notified_date = today_str
+                self._send_notification()
+        else:
+            self._warned = False
+
+    def _send_notification(self):
+        enabled = self.storage.get_setting("notify_enabled", "1")
+        if enabled != "1":
+            return
+        self.tray.showMessage(
+            "DeepSeek Cost Monitor",
+            f"日预算 ¥{self.daily_budget:.2f} 已超出\n当前花费 ¥{self.today_spend:.2f}",
+            QIcon(self.tray.icon()),
+            8000,
+        )
 
     def mousePressEvent(self, event):
         if event.button() != Qt.MouseButton.LeftButton:

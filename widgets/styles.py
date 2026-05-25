@@ -68,10 +68,6 @@ QProgressBar::chunk {
     background: qlineargradient(x1:0, y1:0, x2:1, y2:0,
         stop:0 #ff9944, stop:1 #ffaa66);
 }
-QProgressBar::chunk#chunkWarning {
-    background: qlineargradient(x1:0, y1:0, x2:1, y2:0,
-        stop:0 #ff4444, stop:1 #ff6666);
-}
 """
 
 CONFIG_DIALOG_QSS = """
