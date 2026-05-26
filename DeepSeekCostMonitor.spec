@@ -5,7 +5,7 @@ a = Analysis(
     ['main.py'],
     pathex=[],
     binaries=[],
-    datas=[('core', 'core'), ('widgets', 'widgets')],
+    datas=[('core', 'core'), ('widgets', 'widgets'), ('app_icon.png', '.')],
     hiddenimports=['core.cost_calc', 'core.balance_api', 'core.storage', 'widgets.floating_window', 'widgets.styles', 'widgets.dialogs'],
     hookspath=[],
     hooksconfig={},
@@ -32,6 +32,7 @@ exe = EXE(
     target_arch=None,
     codesign_identity=None,
     entitlements_file=None,
+    icon=['app_icon.ico'],
 )
 coll = COLLECT(
     exe,

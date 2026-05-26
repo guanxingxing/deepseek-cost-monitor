@@ -1,4 +1,6 @@
 import logging
+import os
+import sys
 from datetime import datetime, date, timedelta
 
 from PyQt6.QtCore import Qt, QTimer, QRectF, QPoint
@@ -23,6 +25,7 @@ from PyQt6.QtWidgets import (
     QApplication,
     QSystemTrayIcon,
     QMenu,
+    QToolTip,
 )
 
 from .styles import WINDOW_QSS
@@ -43,8 +46,11 @@ class MiniChart(QWidget):
     def __init__(self, parent=None):
         super().__init__(parent)
         self.setFixedHeight(72)
+        self.setMouseTracking(True)
         self.data = []
         self.labels = []
+        self._pts = []
+        self._hover_idx = -1
 
     def set_data(self, daily_spends):
         self.data = [s for _, s in daily_spends]
@@ -66,31 +72,59 @@ class MiniChart(QWidget):
         max_val = max(self.data) if max(self.data) > 0 else 1
         n = len(self.data)
         step = cw / (n - 1)
-        pts = []
+        self._pts = []
         for i, val in enumerate(self.data):
             x = pad + i * step
             y = pad + ch - (val / max_val) * ch
-            pts.append(QPoint(int(x), int(y)))
+            self._pts.append(QPoint(int(x), int(y)))
         pen = QPen(QColor("#ffaa66"), 1.5)
         painter.setPen(pen)
-        for i in range(len(pts) - 1):
-            painter.drawLine(pts[i], pts[i + 1])
+        for i in range(len(self._pts) - 1):
+            painter.drawLine(self._pts[i], self._pts[i + 1])
         fill = QColor("#ffaa66")
         fill.setAlpha(25)
         painter.setBrush(fill)
         painter.setPen(Qt.PenStyle.NoPen)
         path = QPainterPath()
-        path.moveTo(pts[0].x(), pad + ch)
-        for p in pts:
+        path.moveTo(self._pts[0].x(), pad + ch)
+        for p in self._pts:
             path.lineTo(p.x(), p.y())
-        path.lineTo(pts[-1].x(), pad + ch)
+        path.lineTo(self._pts[-1].x(), pad + ch)
         path.closeSubpath()
         painter.drawPath(path)
+        if self._hover_idx >= 0:
+            hp = self._pts[self._hover_idx]
+            painter.setBrush(QColor("#ffaa66"))
+            painter.setPen(QPen(QColor("#ffaa66"), 1))
+            painter.drawEllipse(hp, 3, 3)
         painter.setPen(QPen(QColor("#44445a"), 1))
         f = QFont("Microsoft YaHei UI", 7)
         painter.setFont(f)
         for i, lbl in enumerate(self.labels):
             painter.drawText(int(pad + i * step) - 4, pad + ch + 14, lbl)
+
+    def mouseMoveEvent(self, event):
+        if not self._pts:
+            return
+        mx = int(event.position().x())
+        best = 0
+        best_dist = float("inf")
+        for i, pt in enumerate(self._pts):
+            d = abs(pt.x() - mx)
+            if d < best_dist:
+                best_dist = d
+                best = i
+        if best != self._hover_idx:
+            self._hover_idx = best
+            self.update()
+        gp = event.globalPosition().toPoint()
+        QToolTip.showText(gp + QPoint(0, -24), f"\u00a5{self.data[self._hover_idx]:.2f}", self)
+
+    def leaveEvent(self, event):
+        if self._hover_idx >= 0:
+            self._hover_idx = -1
+            self.update()
+        QToolTip.hideText()
 
 
 class FloatingWindow(QWidget):
@@ -247,9 +281,13 @@ class FloatingWindow(QWidget):
 
     def _setup_tray(self):
         self.tray = QSystemTrayIcon(self)
-        pm = QPixmap(16, 16)
-        pm.fill(QColor("#ffaa66"))
-        self.tray.setIcon(QIcon(pm))
+        icon = self._load_icon()
+        if icon:
+            self.tray.setIcon(icon)
+        else:
+            pm = QPixmap(16, 16)
+            pm.fill(QColor("#ffaa66"))
+            self.tray.setIcon(QIcon(pm))
         m = QMenu()
         m.addAction("显示").triggered.connect(self._show_and_raise)
         m.addAction("退出").triggered.connect(QApplication.quit)
@@ -258,6 +296,17 @@ class FloatingWindow(QWidget):
             lambda r: self._show_and_raise() if r == QSystemTrayIcon.ActivationReason.DoubleClick else None
         )
         self.tray.show()
+
+    def _load_icon(self):
+        bases = []
+        if getattr(sys, "frozen", False):
+            bases.append(sys._MEIPASS)
+        bases.append(os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
+        for base in bases:
+            p = os.path.join(base, "app_icon.png")
+            if os.path.isfile(p):
+                return QIcon(p)
+        return None
 
     def _show_and_raise(self):
         self.show()

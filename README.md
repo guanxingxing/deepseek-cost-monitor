@@ -117,17 +117,7 @@ pip install -r requirements.txt
 # Run in development
 py -3.12 main.py
 
-# Build standalone .exe
-py -3.12 -m PyInstaller --noconsole --name "DeepSeekCostMonitor" ^
-  --add-data "core;core" --add-data "widgets;widgets" ^
-  --hidden-import core.cost_calc --hidden-import core.balance_api ^
-  --hidden-import core.storage --hidden-import widgets.floating_window ^
-  --hidden-import widgets.styles --hidden-import widgets.dialogs main.py
-```
-
-Alternatively, use the provided `DeepSeekCostMonitor.spec`:
-
-```bash
+# Build standalone .exe (recommended)
 py -3.12 -m PyInstaller DeepSeekCostMonitor.spec
 ```
 
