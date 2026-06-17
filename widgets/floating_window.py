@@ -36,7 +36,7 @@ logger = logging.getLogger(__name__)
 
 W = 240
 H_MIN = 72
-H_DEFAULT = 320
+H_DEFAULT = 220
 H_BARRIER_1 = 110  # below this: only title+balance
 H_BARRIER_2 = 190  # below this: +today+progress, no chart
 RESIZE_MARGIN = 10
